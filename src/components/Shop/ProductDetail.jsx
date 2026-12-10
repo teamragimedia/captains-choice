@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 
 import LoginPopup from "../../components/LoginPopup";
-import BASE_URL from "../../config";
+import { IMAGE_BASE_URL } from "../../config";
 import API from "../../api";
 
 import {
@@ -33,7 +33,6 @@ function ProductDetail() {
   const getImageUrl = (image) => {
     if (!image) return "/placeholder.png";
 
-    // Support string filenames and database image objects
     const imageName =
       typeof image === "string"
         ? image
@@ -41,23 +40,28 @@ function ProductDetail() {
 
     if (!imageName) return "/placeholder.png";
 
-    // Already an absolute URL
+    // Absolute image URL
     if (/^https?:\/\//i.test(imageName)) {
       return imageName;
     }
 
-    // Already contains uploads path
+    // Image path already contains /uploads/
     if (imageName.startsWith("/uploads/")) {
-      return `${BASE_URL}${imageName}`;
+      return `${IMAGE_BASE_URL}${imageName}`;
     }
 
-    // Stored as products/filename.webp
+    // Image path starts with uploads/
+    if (imageName.startsWith("uploads/")) {
+      return `${IMAGE_BASE_URL}/${imageName}`;
+    }
+
+    // Image path starts with products/
     if (imageName.startsWith("products/")) {
-      return `${BASE_URL}/uploads/${imageName}`;
+      return `${IMAGE_BASE_URL}/uploads/${imageName}`;
     }
 
-    // Stored as filename.webp
-    return `${BASE_URL}/uploads/products/${imageName}`;
+    // Only filename is stored in database
+    return `${IMAGE_BASE_URL}/uploads/products/${imageName}`;
   };
 
   // ================= FETCH PRODUCT =================
@@ -109,7 +113,7 @@ function ProductDetail() {
     };
   }, [id]);
 
-  // ================= GALLERY =================
+  // ================= PRODUCT GALLERY =================
 
   const galleryImages = product
     ? Array.isArray(product.images) && product.images.length > 0
@@ -224,10 +228,15 @@ function ProductDetail() {
             <div className="product-main-image">
               {mainImage ? (
                 <img
-                  key={mainImage}
+                  key={getImageUrl(mainImage)}
                   src={getImageUrl(mainImage)}
                   alt={product.name}
                   onError={(e) => {
+                    console.error(
+                      "MAIN PRODUCT IMAGE FAILED:",
+                      e.currentTarget.src,
+                    );
+
                     e.currentTarget.onerror = null;
                     e.currentTarget.src = "/placeholder.png";
                   }}
@@ -244,7 +253,7 @@ function ProductDetail() {
                 {galleryImages.map((img, index) => (
                   <button
                     type="button"
-                    key={`${index}-${typeof img === "string" ? img : img.image}`}
+                    key={index}
                     className={mainImage === img ? "active" : ""}
                     onClick={() => setMainImage(img)}
                     aria-label={`View product image ${index + 1}`}
@@ -254,6 +263,11 @@ function ProductDetail() {
                       src={getImageUrl(img)}
                       alt={`${product.name} ${index + 1}`}
                       onError={(e) => {
+                        console.error(
+                          `THUMBNAIL ${index + 1} FAILED:`,
+                          e.currentTarget.src,
+                        );
+
                         e.currentTarget.onerror = null;
                         e.currentTarget.src = "/placeholder.png";
                       }}
