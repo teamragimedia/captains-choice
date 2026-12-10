@@ -14,7 +14,6 @@ import {
 } from "react-icons/fa";
 
 import RelatedProducts from "./RelatedProducts";
-
 import "./productDetail.css";
 
 function ProductDetail() {
@@ -22,7 +21,7 @@ function ProductDetail() {
   const { id } = useParams();
 
   const [product, setProduct] = useState(null);
-  const [selectedPack, setSelectedPack] = useState(25);
+  const [selectedVariantId, setSelectedVariantId] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [mainImage, setMainImage] = useState("");
   const [showLogin, setShowLogin] = useState(false);
@@ -40,27 +39,22 @@ function ProductDetail() {
 
     if (!imageName) return "/placeholder.png";
 
-    // Absolute image URL
     if (/^https?:\/\//i.test(imageName)) {
       return imageName;
     }
 
-    // Image path already contains /uploads/
     if (imageName.startsWith("/uploads/")) {
       return `${IMAGE_BASE_URL}${imageName}`;
     }
 
-    // Image path starts with uploads/
     if (imageName.startsWith("uploads/")) {
       return `${IMAGE_BASE_URL}/${imageName}`;
     }
 
-    // Image path starts with products/
     if (imageName.startsWith("products/")) {
       return `${IMAGE_BASE_URL}/uploads/${imageName}`;
     }
 
-    // Only filename is stored in database
     return `${IMAGE_BASE_URL}/uploads/products/${imageName}`;
   };
 
@@ -80,6 +74,14 @@ function ProductDetail() {
         const data = res.data;
 
         setProduct(data);
+
+        // Select first available variant by default.
+        if (Array.isArray(data.variants) && data.variants.length > 0) {
+          setSelectedVariantId(data.variants[0].id);
+        } else {
+          // Backward compatibility for older products.
+          setSelectedVariantId(null);
+        }
 
         const images =
           Array.isArray(data.images) && data.images.length > 0
@@ -125,6 +127,37 @@ function ProductDetail() {
         : []
     : [];
 
+  // ================= SELECTED VARIANT =================
+
+  const productVariants = Array.isArray(product?.variants)
+    ? product.variants
+    : [];
+
+  const hasVariants = productVariants.length > 0;
+
+  const selectedVariant = hasVariants
+    ? productVariants.find(
+        (variant) => String(variant.id) === String(selectedVariantId),
+      ) || productVariants[0]
+    : null;
+
+  const unitPrice = Number(selectedVariant?.price ?? product?.price ?? 0);
+
+  const selectedPack = selectedVariant?.pack_size || product?.weight || "";
+
+  const availableStock = Number(selectedVariant?.stock ?? product?.stock ?? 0);
+
+  const subtotal = unitPrice * quantity;
+
+  const isOutOfStock = availableStock <= 0;
+
+  // ================= CHANGE VARIANT =================
+
+  const handleVariantSelect = (variant) => {
+    setSelectedVariantId(variant.id);
+    setQuantity(1);
+  };
+
   // ================= ADD TO CART =================
 
   const addToCart = async () => {
@@ -136,12 +169,26 @@ function ProductDetail() {
       return false;
     }
 
+    if (isOutOfStock) {
+      alert("This pack size is currently out of stock.");
+      return false;
+    }
+
+    if (quantity > availableStock) {
+      alert(`Only ${availableStock} units are available.`);
+      return false;
+    }
+
     try {
       await API.post(
         "/cart/add",
         {
           product_id: product.id,
           quantity,
+
+          // Selected pack variant details
+          variant_id: selectedVariant?.id || null,
+          pack_size: selectedPack || null,
         },
         {
           headers: {
@@ -154,7 +201,6 @@ function ProductDetail() {
       alert("Added To Cart");
 
       window.dispatchEvent(new Event("storage"));
-
       window.location.reload();
 
       return true;
@@ -208,12 +254,6 @@ function ProductDetail() {
     );
   }
 
-  // ================= PRICE CALCULATIONS =================
-
-  const unitPrice = Number(product.price || 0);
-  const subtotal = unitPrice * quantity;
-  const savings = quantity * 100;
-
   // ================= UI =================
 
   return (
@@ -263,11 +303,6 @@ function ProductDetail() {
                       src={getImageUrl(img)}
                       alt={`${product.name} ${index + 1}`}
                       onError={(e) => {
-                        console.error(
-                          `THUMBNAIL ${index + 1} FAILED:`,
-                          e.currentTarget.src,
-                        );
-
                         e.currentTarget.onerror = null;
                         e.currentTarget.src = "/placeholder.png";
                       }}
@@ -291,6 +326,8 @@ function ProductDetail() {
               <span>4.8</span>
             </div>
 
+            {/* DYNAMIC PRICE */}
+
             <div className="product-price-box">
               ₹
               {unitPrice.toLocaleString("en-IN", {
@@ -299,20 +336,54 @@ function ProductDetail() {
               })}
             </div>
 
-            {/* PACK SIZE */}
+            {/* DYNAMIC PACK SIZE SELECTOR */}
 
             <h4 className="product-label">Select Pack Size</h4>
 
             <div className="product-pack-buttons">
-              {[10, 25, 50].map((size) => (
-                <button
-                  key={size}
-                  className={selectedPack === size ? "active" : ""}
-                  onClick={() => setSelectedPack(size)}
-                >
-                  {size} kg
+              {hasVariants ? (
+                productVariants.map((variant) => {
+                  const isSelected =
+                    String(selectedVariant?.id) === String(variant.id);
+
+                  const variantOutOfStock = Number(variant.stock || 0) <= 0;
+
+                  return (
+                    <button
+                      type="button"
+                      key={variant.id}
+                      className={isSelected ? "active" : ""}
+                      onClick={() => handleVariantSelect(variant)}
+                      disabled={variantOutOfStock}
+                      title={
+                        variantOutOfStock ? "Out of stock" : variant.pack_size
+                      }
+                    >
+                      {variant.pack_size}
+                    </button>
+                  );
+                })
+              ) : (
+                <button type="button" className="active" disabled>
+                  {product.weight || "Standard Pack"}
                 </button>
-              ))}
+              )}
+            </div>
+
+            {/* STOCK STATUS */}
+
+            <div
+              style={{
+                marginTop: "12px",
+                marginBottom: "18px",
+                fontSize: "14px",
+                color: isOutOfStock ? "#dc2626" : "#15803d",
+                fontWeight: 600,
+              }}
+            >
+              {isOutOfStock
+                ? "Out of Stock"
+                : `${availableStock} units available`}
             </div>
 
             {/* QUANTITY */}
@@ -323,6 +394,7 @@ function ProductDetail() {
               <button
                 onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
                 aria-label="Decrease quantity"
+                disabled={quantity <= 1}
               >
                 <FaMinus />
               </button>
@@ -330,8 +402,11 @@ function ProductDetail() {
               <span>{quantity}</span>
 
               <button
-                onClick={() => setQuantity((prev) => prev + 1)}
+                onClick={() =>
+                  setQuantity((prev) => Math.min(availableStock, prev + 1))
+                }
                 aria-label="Increase quantity"
+                disabled={isOutOfStock || quantity >= availableStock}
               >
                 <FaPlus />
               </button>
@@ -347,7 +422,7 @@ function ProductDetail() {
 
               <div className="product-summary-row">
                 <span>Pack Size:</span>
-                <b>{selectedPack}kg</b>
+                <b>{selectedPack}</b>
               </div>
 
               <div className="product-summary-row">
@@ -357,23 +432,33 @@ function ProductDetail() {
 
               <div className="product-summary-row">
                 <span>Subtotal:</span>
-                <b>₹{subtotal.toLocaleString("en-IN")}</b>
-              </div>
-
-              <div className="product-save">
-                You Save: ₹{savings.toLocaleString("en-IN")}
+                <b>
+                  ₹
+                  {subtotal.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </b>
               </div>
             </div>
 
             {/* ACTION BUTTONS */}
 
             <div className="product-buttons">
-              <button className="product-cart-btn" onClick={addToCart}>
+              <button
+                className="product-cart-btn"
+                onClick={addToCart}
+                disabled={isOutOfStock}
+              >
                 <FaShoppingCart />
-                Add To Cart
+                {isOutOfStock ? "Out of Stock" : "Add To Cart"}
               </button>
 
-              <button className="product-buy-btn" onClick={buyNow}>
+              <button
+                className="product-buy-btn"
+                onClick={buyNow}
+                disabled={isOutOfStock}
+              >
                 <FaBolt />
                 Buy Now
               </button>
