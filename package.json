@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "API": "^1.16.0",
     "axios": "^1.17.0",
     "bcrypt": "^6.0.0",
     "chartjs-node-canvas": "^5.0.0",
