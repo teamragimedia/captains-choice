@@ -4,24 +4,35 @@ import "../../admin/Admin.css";
 import { AdminAPI } from "../../api";
 import BASE_URL from "../../config";
 
+const emptyVariant = () => ({
+  pack_size: "",
+  price: "",
+  stock: "",
+  sku: "",
+  barcode: "",
+});
+
+const emptyForm = () => ({
+  name: "",
+  weight: "",
+  price: "",
+  category: "",
+  stock: "",
+  sku: "",
+  barcode: "",
+  gst_rate: "5",
+  hsn_code: "",
+  images: [],
+});
+
 function ProductAdmin() {
   const [products, setProducts] = useState([]);
   const [editId, setEditId] = useState(null);
   const [existingImages, setExistingImages] = useState([]);
   const [newImagePreviews, setNewImagePreviews] = useState([]);
 
-  const [form, setForm] = useState({
-    name: "",
-    weight: "",
-    price: "",
-    category: "",
-    stock: "",
-    sku: "",
-    barcode: "",
-    gst_rate: "5",
-    hsn_code: "",
-    images: [],
-  });
+  const [form, setForm] = useState(emptyForm());
+  const [variants, setVariants] = useState([emptyVariant()]);
 
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("name");
@@ -52,19 +63,8 @@ function ProductAdmin() {
 
   // Reset form
   const resetForm = () => {
-    setForm({
-      name: "",
-      weight: "",
-      price: "",
-      category: "",
-      stock: "",
-      sku: "",
-      barcode: "",
-      gst_rate: "5",
-      hsn_code: "",
-      images: [],
-    });
-
+    setForm(emptyForm());
+    setVariants([emptyVariant()]);
     setExistingImages([]);
     setEditId(null);
   };
@@ -73,7 +73,6 @@ function ProductAdmin() {
   const fetchProducts = async () => {
     try {
       const res = await AdminAPI.get(PRODUCT_API);
-
       setProducts(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error("FETCH PRODUCTS ERROR:", err);
@@ -103,6 +102,31 @@ function ProductAdmin() {
       images: [],
     });
 
+    // Load saved variants. Older products get one default variant.
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+      setVariants(
+        product.variants.map((variant) => ({
+          id: variant.id,
+          pack_size: variant.pack_size || "",
+          price: variant.price ?? "",
+          stock: variant.stock ?? "",
+          sku: variant.sku || "",
+          barcode: variant.barcode || "",
+        })),
+      );
+    } else {
+      setVariants([
+        {
+          ...emptyVariant(),
+          pack_size: product.weight || "",
+          price: product.price ?? "",
+          stock: product.stock ?? "",
+          sku: product.sku || "",
+          barcode: product.barcode || "",
+        },
+      ]);
+    }
+
     setExistingImages(
       product.images?.length
         ? product.images
@@ -127,6 +151,28 @@ function ProductAdmin() {
       ...prev,
       [name]: value,
     }));
+  };
+
+  // Variant changes
+  const handleVariantChange = (index, field, value) => {
+    setVariants((prev) =>
+      prev.map((variant, i) =>
+        i === index ? { ...variant, [field]: value } : variant,
+      ),
+    );
+  };
+
+  const addVariant = () => {
+    setVariants((prev) => [...prev, emptyVariant()]);
+  };
+
+  const removeVariant = (index) => {
+    if (variants.length === 1) {
+      alert("At least one pack size is required.");
+      return;
+    }
+
+    setVariants((prev) => prev.filter((_, i) => i !== index));
   };
 
   // Select images
@@ -156,7 +202,6 @@ function ProductAdmin() {
 
     if (invalidFile) {
       alert("Only JPG, PNG, WEBP and GIF images up to 5MB are allowed.");
-
       e.target.value = "";
       return;
     }
@@ -182,19 +227,87 @@ function ProductAdmin() {
     }));
   };
 
+  // Validate variants
+  const validateProduct = () => {
+    if (!form.name.trim()) {
+      alert("Please enter product name.");
+      return false;
+    }
+
+    if (variants.length === 0) {
+      alert("Please add at least one pack size.");
+      return false;
+    }
+
+    for (let i = 0; i < variants.length; i++) {
+      const variant = variants[i];
+
+      if (!String(variant.pack_size).trim()) {
+        alert(`Please enter pack size for Variant ${i + 1}.`);
+        return false;
+      }
+
+      if (
+        variant.price === "" ||
+        !Number.isFinite(Number(variant.price)) ||
+        Number(variant.price) < 0
+      ) {
+        alert(`Please enter a valid price for Variant ${i + 1}.`);
+        return false;
+      }
+
+      if (
+        variant.stock === "" ||
+        !Number.isFinite(Number(variant.stock)) ||
+        Number(variant.stock) < 0
+      ) {
+        alert(`Please enter a valid stock quantity for Variant ${i + 1}.`);
+        return false;
+      }
+    }
+
+    const packSizes = variants.map((v) =>
+      String(v.pack_size).trim().toLowerCase(),
+    );
+
+    if (new Set(packSizes).size !== packSizes.length) {
+      alert("Each pack size must be unique. Please check duplicate variants.");
+      return false;
+    }
+
+    return true;
+  };
+
   // Build multipart form data
   const buildFormData = (includeExisting = false) => {
     const formData = new FormData();
 
+    const firstVariant = variants[0];
+
+    // Keep legacy product fields synchronized with the first variant.
     formData.append("name", form.name);
-    formData.append("weight", form.weight);
-    formData.append("price", form.price);
+    formData.append("weight", firstVariant.pack_size);
+    formData.append("price", firstVariant.price);
     formData.append("category", form.category);
-    formData.append("stock", form.stock);
+    formData.append("stock", firstVariant.stock);
     formData.append("sku", form.sku);
     formData.append("barcode", form.barcode);
     formData.append("gst_rate", form.gst_rate);
     formData.append("hsn_code", form.hsn_code);
+
+    // Send all pack variants to the backend.
+    formData.append(
+      "variants",
+      JSON.stringify(
+        variants.map((variant) => ({
+          pack_size: String(variant.pack_size).trim(),
+          price: Number(variant.price),
+          stock: Number(variant.stock),
+          sku: variant.sku || null,
+          barcode: variant.barcode || null,
+        })),
+      ),
+    );
 
     if (includeExisting) {
       formData.append("existingImages", JSON.stringify(existingImages));
@@ -209,10 +322,7 @@ function ProductAdmin() {
 
   // Add product
   const addProduct = async () => {
-    if (!form.name.trim() || form.price === "") {
-      alert("Please enter product name and price.");
-      return;
-    }
+    if (!validateProduct()) return;
 
     try {
       setSaving(true);
@@ -227,7 +337,6 @@ function ProductAdmin() {
       await fetchProducts();
     } catch (err) {
       console.error("ADD PRODUCT ERROR:", err);
-
       alert(err.response?.data?.message || "Error adding product.");
     } finally {
       setSaving(false);
@@ -236,10 +345,7 @@ function ProductAdmin() {
 
   // Update product
   const updateProduct = async () => {
-    if (!form.name.trim() || form.price === "") {
-      alert("Please enter product name and price.");
-      return;
-    }
+    if (!validateProduct()) return;
 
     try {
       setSaving(true);
@@ -254,7 +360,6 @@ function ProductAdmin() {
       await fetchProducts();
     } catch (err) {
       console.error("UPDATE PRODUCT ERROR:", err);
-
       alert(err.response?.data?.message || "Error updating product.");
     } finally {
       setSaving(false);
@@ -275,11 +380,9 @@ function ProductAdmin() {
       }
 
       await fetchProducts();
-
       alert("Product deleted successfully.");
     } catch (err) {
       console.error("DELETE PRODUCT ERROR:", err);
-
       alert(err.response?.data?.message || "Error deleting product.");
     }
   };
@@ -292,7 +395,6 @@ function ProductAdmin() {
       });
 
       const url = window.URL.createObjectURL(new Blob([response.data]));
-
       const link = document.createElement("a");
 
       link.href = url;
@@ -305,7 +407,6 @@ function ProductAdmin() {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error("EXPORT ERROR:", error);
-
       alert("Failed to download Excel.");
     }
   };
@@ -319,7 +420,6 @@ function ProductAdmin() {
 
     try {
       const formData = new FormData();
-
       formData.append("excel", excelFile);
 
       const res = await AdminAPI.post("/products/update-excel", formData);
@@ -327,11 +427,9 @@ function ProductAdmin() {
       alert(`${res.data.updated} products updated successfully.`);
 
       setExcelFile(null);
-
       await fetchProducts();
     } catch (err) {
       console.error("EXCEL UPLOAD ERROR:", err);
-
       alert(err.response?.data?.message || "Excel upload failed.");
     }
   };
@@ -425,54 +523,22 @@ function ProductAdmin() {
           </div>
 
           <div className="input-group">
-            <label>Weight</label>
-            <input
-              name="weight"
-              value={form.weight}
-              onChange={handleChange}
-              placeholder="Weight"
-            />
-          </div>
-
-          <div className="input-group">
-            <label>Price</label>
-            <input
-              type="number"
-              name="price"
-              value={form.price}
-              onChange={handleChange}
-              placeholder="Price"
-            />
-          </div>
-
-          <div className="input-group">
-            <label>Stock</label>
-            <input
-              type="number"
-              name="stock"
-              value={form.stock}
-              onChange={handleChange}
-              placeholder="Stock"
-            />
-          </div>
-
-          <div className="input-group">
-            <label>SKU</label>
+            <label>Product SKU</label>
             <input
               name="sku"
               value={form.sku}
               onChange={handleChange}
-              placeholder="SKU"
+              placeholder="Product SKU"
             />
           </div>
 
           <div className="input-group">
-            <label>Barcode</label>
+            <label>Product Barcode</label>
             <input
               name="barcode"
               value={form.barcode}
               onChange={handleChange}
-              placeholder="Barcode"
+              placeholder="Product Barcode"
             />
           </div>
 
@@ -500,65 +566,190 @@ function ProductAdmin() {
               placeholder="HSN Code"
             />
           </div>
+        </div>
 
-          {/* MULTIPLE IMAGE UPLOAD */}
-          <div className="input-group product-multiple-upload">
-            <label>Product Images (Maximum 4)</label>
-
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              multiple
-              onChange={handleImageSelect}
-            />
-
-            <small>JPG, PNG, WEBP or GIF. Maximum 5MB per image.</small>
-
-            <div className="image-preview-grid">
-              {existingImages.map((img, index) => (
-                <div className="image-preview-item" key={`existing-${img}`}>
-                  <img
-                    src={`${BASE_URL}/uploads/products/${img}`}
-                    alt={`Existing product ${index + 1}`}
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = "/placeholder.png";
-                    }}
-                  />
-
-                  {index === 0 && (
-                    <span className="primary-image-label">Primary Image</span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => removeExistingImage(index)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-
-              {form.images.map((img, index) => (
-                <div
-                  className="image-preview-item"
-                  key={`${img.name}-${index}`}
-                >
-                  <img
-                    src={newImagePreviews[index] || undefined}
-                    alt={`New product ${index + 1}`}
-                  />
-
-                  {existingImages.length === 0 && index === 0 && (
-                    <span className="primary-image-label">Primary Image</span>
-                  )}
-
-                  <button type="button" onClick={() => removeNewImage(index)}>
-                    Remove
-                  </button>
-                </div>
-              ))}
+        {/* PACK VARIANTS */}
+        <div
+          style={{
+            marginTop: "28px",
+            padding: "20px",
+            border: "1px solid #e5e7eb",
+            borderRadius: "12px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+              marginBottom: "18px",
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0 }}>Pack Sizes & Pricing</h3>
+              <p style={{ margin: "5px 0 0", color: "#777" }}>
+                Add a separate price and stock quantity for every pack size.
+              </p>
             </div>
+
+            <button type="button" className="primary-btn" onClick={addVariant}>
+              + Add Pack Size
+            </button>
+          </div>
+
+          {variants.map((variant, index) => (
+            <div
+              key={variant.id || `variant-${index}`}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                gap: "12px",
+                alignItems: "end",
+                padding: "16px",
+                marginBottom: "12px",
+                background: "#f9fafb",
+                border: "1px solid #e5e7eb",
+                borderRadius: "10px",
+              }}
+            >
+              <div className="input-group">
+                <label>Pack Size</label>
+                <input
+                  value={variant.pack_size}
+                  onChange={(e) =>
+                    handleVariantChange(index, "pack_size", e.target.value)
+                  }
+                  placeholder="e.g. 250g, 1kg"
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Price (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={variant.price}
+                  onChange={(e) =>
+                    handleVariantChange(index, "price", e.target.value)
+                  }
+                  placeholder="Price"
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Stock</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={variant.stock}
+                  onChange={(e) =>
+                    handleVariantChange(index, "stock", e.target.value)
+                  }
+                  placeholder="Quantity"
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Variant SKU (Optional)</label>
+                <input
+                  value={variant.sku}
+                  onChange={(e) =>
+                    handleVariantChange(index, "sku", e.target.value)
+                  }
+                  placeholder="Variant SKU"
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Variant Barcode (Optional)</label>
+                <input
+                  value={variant.barcode}
+                  onChange={(e) =>
+                    handleVariantChange(index, "barcode", e.target.value)
+                  }
+                  placeholder="Barcode"
+                />
+              </div>
+
+              <button
+                type="button"
+                className="delete-btn"
+                onClick={() => removeVariant(index)}
+                style={{ height: "42px" }}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* MULTIPLE IMAGE UPLOAD */}
+        <div
+          className="input-group product-multiple-upload"
+          style={{ marginTop: "24px" }}
+        >
+          <label>Product Images (Maximum 4)</label>
+
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            multiple
+            onChange={handleImageSelect}
+          />
+
+          <small>JPG, PNG, WEBP or GIF. Maximum 5MB per image.</small>
+
+          <div className="image-preview-grid">
+            {existingImages.map((img, index) => (
+              <div className="image-preview-item" key={`existing-${img}`}>
+                <img
+                  src={
+                    img.startsWith("http")
+                      ? img
+                      : img.startsWith("/uploads/")
+                        ? `${BASE_URL}${img}`
+                        : `${BASE_URL}/uploads/products/${img}`
+                  }
+                  alt={`Existing product ${index + 1}`}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = "/placeholder.png";
+                  }}
+                />
+
+                {index === 0 && (
+                  <span className="primary-image-label">Primary Image</span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => removeExistingImage(index)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+
+            {form.images.map((img, index) => (
+              <div className="image-preview-item" key={`${img.name}-${index}`}>
+                <img
+                  src={newImagePreviews[index] || undefined}
+                  alt={`New product ${index + 1}`}
+                />
+
+                {existingImages.length === 0 && index === 0 && (
+                  <span className="primary-image-label">Primary Image</span>
+                )}
+
+                <button type="button" onClick={() => removeNewImage(index)}>
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -614,6 +805,7 @@ function ProductAdmin() {
               <tr>
                 <th>ID</th>
                 <th>Name</th>
+                <th>Pack Sizes</th>
                 <th>Price</th>
                 <th>Stock</th>
                 <th>Category</th>
@@ -627,49 +819,73 @@ function ProductAdmin() {
             </thead>
 
             <tbody>
-              {filteredProducts.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.id}</td>
-                  <td>{p.name}</td>
-                  <td>₹{p.price}</td>
+              {filteredProducts.map((p) => {
+                const productVariants = Array.isArray(p.variants)
+                  ? p.variants
+                  : [];
 
-                  <td>
-                    <span className={`stock ${getStockClass(Number(p.stock))}`}>
-                      {p.stock}
-                    </span>
-                  </td>
+                const packLabels = productVariants.length
+                  ? productVariants.map((v) => v.pack_size).join(", ")
+                  : p.weight || "-";
 
-                  <td>{p.category}</td>
-                  <td>{p.sku}</td>
-                  <td>{p.barcode}</td>
-                  <td>{p.hsn_code}</td>
-                  <td>{p.gst_rate}%</td>
+                const displayPrice = productVariants.length
+                  ? `₹${Math.min(
+                      ...productVariants.map((v) => Number(v.price || 0)),
+                    )} onwards`
+                  : `₹${p.price}`;
 
-                  <td>{p.images?.length || (p.image ? 1 : 0)}</td>
+                const displayStock = productVariants.length
+                  ? productVariants.reduce(
+                      (total, v) => total + Number(v.stock || 0),
+                      0,
+                    )
+                  : Number(p.stock || 0);
 
-                  <td>
-                    <div className="action-buttons">
-                      <button
-                        className="edit-btn"
-                        onClick={() => handleEdit(p)}
-                      >
-                        Edit
-                      </button>
+                return (
+                  <tr key={p.id}>
+                    <td>{p.id}</td>
+                    <td>{p.name}</td>
+                    <td>{packLabels}</td>
+                    <td>{displayPrice}</td>
 
-                      <button
-                        className="delete-btn"
-                        onClick={() => deleteProduct(p.id)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    <td>
+                      <span className={`stock ${getStockClass(displayStock)}`}>
+                        {displayStock}
+                      </span>
+                    </td>
+
+                    <td>{p.category}</td>
+                    <td>{p.sku}</td>
+                    <td>{p.barcode}</td>
+                    <td>{p.hsn_code}</td>
+                    <td>{p.gst_rate}%</td>
+
+                    <td>{p.images?.length || (p.image ? 1 : 0)}</td>
+
+                    <td>
+                      <div className="action-buttons">
+                        <button
+                          className="edit-btn"
+                          onClick={() => handleEdit(p)}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          className="delete-btn"
+                          onClick={() => deleteProduct(p.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
 
               {filteredProducts.length === 0 && (
                 <tr>
-                  <td colSpan="11">No products found.</td>
+                  <td colSpan="12">No products found.</td>
                 </tr>
               )}
             </tbody>

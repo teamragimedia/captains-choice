@@ -1,4 +1,3 @@
-
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -6,14 +5,8 @@ const path = require("path");
 const upload = require("../middleware/upload");
 const importUpload = require("../middleware/importUpload");
 
-const {
-  importProducts,
-} = require("../controllers/productImportController");
-
-const {
-  exportProducts,
-} = require("../controllers/productExportController");
-
+const { importProducts } = require("../controllers/productImportController");
+const { exportProducts } = require("../controllers/productExportController");
 const {
   updateProductsFromExcel,
 } = require("../controllers/productUpdateExcelController");
@@ -28,15 +21,12 @@ const uploadProductImages = upload.fields([
   { name: "image", maxCount: 1 },
 ]);
 
-// Get uploaded files (supports old image field too)
+// Uploaded images
 const getUploadedImages = (req) => {
-  return [
-    ...(req.files?.images || []),
-    ...(req.files?.image || []),
-  ];
+  return [...(req.files?.images || []), ...(req.files?.image || [])];
 };
 
-// Parse existing image filenames sent by frontend
+// Parse existing image filenames
 const parseExistingImages = (value) => {
   if (value === undefined) return null;
 
@@ -45,15 +35,93 @@ const parseExistingImages = (value) => {
 
     if (!Array.isArray(parsed)) return [];
 
-    return parsed.filter(
-      (item) => typeof item === "string" && item.trim()
-    );
+    return parsed.filter((item) => typeof item === "string" && item.trim());
   } catch {
     return [];
   }
 };
 
-// Attach gallery images to product records
+// Parse variants from FormData JSON
+const parseVariants = (value) => {
+  if (value === undefined) return null;
+
+  let variants;
+
+  try {
+    variants = typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    throw new Error("Invalid variants data.");
+  }
+
+  if (!Array.isArray(variants)) {
+    throw new Error("Variants must be an array.");
+  }
+
+  return variants.map((variant, index) => {
+    const packSize = String(variant.pack_size || "").trim();
+    const price = Number(variant.price);
+    const stock = Number(variant.stock ?? 0);
+
+    if (!packSize) {
+      throw new Error(`Pack size is required for variant ${index + 1}.`);
+    }
+
+    if (
+      variant.price === "" ||
+      variant.price === undefined ||
+      !Number.isFinite(price) ||
+      price < 0
+    ) {
+      throw new Error(`Enter a valid price for ${packSize}.`);
+    }
+
+    if (!Number.isInteger(stock) || stock < 0) {
+      throw new Error(`Enter valid stock for ${packSize}.`);
+    }
+
+    return {
+      pack_size: packSize,
+      price,
+      stock,
+      sku: variant.sku?.trim() || null,
+      barcode: variant.barcode?.trim() || null,
+      is_active:
+        variant.is_active === false || Number(variant.is_active) === 0 ? 0 : 1,
+    };
+  });
+};
+
+// Save variants
+const saveVariants = async (connection, productId, variants) => {
+  for (const variant of variants) {
+    await connection.query(
+      `
+      INSERT INTO product_variants
+      (
+        product_id,
+        pack_size,
+        price,
+        stock,
+        sku,
+        barcode,
+        is_active
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        productId,
+        variant.pack_size,
+        variant.price,
+        variant.stock,
+        variant.sku,
+        variant.barcode,
+        variant.is_active,
+      ],
+    );
+  }
+};
+
+// Attach gallery images
 const attachProductImages = async (products) => {
   if (!products.length) return products;
 
@@ -67,7 +135,7 @@ const attachProductImages = async (products) => {
     WHERE product_id IN (${placeholders})
     ORDER BY sort_order ASC, id ASC
     `,
-    ids
+    ids,
   );
 
   const imageMap = {};
@@ -83,7 +151,6 @@ const attachProductImages = async (products) => {
   return products.map((product) => {
     const images = imageMap[product.id] || [];
 
-    // Backward compatibility for existing products
     const gallery = images.length
       ? images
       : product.image
@@ -96,6 +163,53 @@ const attachProductImages = async (products) => {
       images: gallery,
     };
   });
+};
+
+// Attach variants
+const attachProductVariants = async (products) => {
+  if (!products.length) return products;
+
+  const ids = products.map((p) => p.id);
+  const placeholders = ids.map(() => "?").join(",");
+
+  const [variantRows] = await db.query(
+    `
+    SELECT
+      id,
+      product_id,
+      pack_size,
+      price,
+      stock,
+      sku,
+      barcode,
+      is_active
+    FROM product_variants
+    WHERE product_id IN (${placeholders})
+    ORDER BY id ASC
+    `,
+    ids,
+  );
+
+  const variantMap = {};
+
+  variantRows.forEach((variant) => {
+    if (!variantMap[variant.product_id]) {
+      variantMap[variant.product_id] = [];
+    }
+
+    variantMap[variant.product_id].push(variant);
+  });
+
+  return products.map((product) => ({
+    ...product,
+    variants: variantMap[product.id] || [],
+  }));
+};
+
+// Attach all product data
+const attachProductData = async (products) => {
+  const withImages = await attachProductImages(products);
+  return attachProductVariants(withImages);
 };
 
 /* =====================================================
@@ -118,7 +232,7 @@ router.get("/", async (req, res) => {
 
     const [rows] = await db.query(sql, values);
 
-    const products = await attachProductImages(rows);
+    const products = await attachProductData(rows);
 
     res.json(products);
   } catch (error) {
@@ -145,7 +259,7 @@ router.post(
   "/update-excel",
   verifyAdmin,
   importUpload.single("excel"),
-  updateProductsFromExcel
+  updateProductsFromExcel,
 );
 
 /* =====================================================
@@ -156,10 +270,7 @@ router.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
-    const [rows] = await db.query(
-      "SELECT * FROM products WHERE id = ?",
-      [id]
-    );
+    const [rows] = await db.query("SELECT * FROM products WHERE id = ?", [id]);
 
     if (!rows.length) {
       return res.status(404).json({
@@ -168,7 +279,7 @@ router.get("/:id", async (req, res) => {
       });
     }
 
-    const products = await attachProductImages(rows);
+    const products = await attachProductData(rows);
 
     res.json(products[0]);
   } catch (error) {
@@ -185,42 +296,48 @@ router.get("/:id", async (req, res) => {
    ADD PRODUCT
 ===================================================== */
 
-router.post(
-  "/",
-  verifyAdmin,
-  uploadProductImages,
-  async (req, res) => {
-    const connection = await db.getConnection();
+router.post("/", verifyAdmin, uploadProductImages, async (req, res) => {
+  const connection = await db.getConnection();
 
-    try {
-      const {
-        name,
-        weight,
-        price,
-        category,
-        stock,
-        sku,
-        barcode,
-        gst_rate,
-        hsn_code,
-      } = req.body;
+  try {
+    const {
+      name,
+      weight,
+      price,
+      category,
+      stock,
+      sku,
+      barcode,
+      gst_rate,
+      hsn_code,
+    } = req.body;
 
-      const uploadedFiles = getUploadedImages(req);
+    const variants = parseVariants(req.body.variants);
 
-      if (uploadedFiles.length > 4) {
-        throw new Error("Maximum 4 images are allowed.");
-      }
+    const uploadedFiles = getUploadedImages(req);
 
-      const imageNames = uploadedFiles.map(
-        (file) => file.filename
-      );
+    if (uploadedFiles.length > 4) {
+      throw new Error("Maximum 4 images are allowed.");
+    }
 
-      const primaryImage = imageNames[0] || null;
+    const imageNames = uploadedFiles.map((file) => file.filename);
+    const primaryImage = imageNames[0] || null;
 
-      await connection.beginTransaction();
+    // Use first variant for legacy product fields
+    const firstVariant = variants?.[0];
 
-      const [result] = await connection.query(
-        `
+    const finalWeight = firstVariant?.pack_size ?? weight ?? null;
+    const finalPrice = firstVariant?.price ?? Number(price || 0);
+    const finalStock = firstVariant?.stock ?? Number(stock || 0);
+
+    if (!name || !category) {
+      throw new Error("Product name and category are required.");
+    }
+
+    await connection.beginTransaction();
+
+    const [result] = await connection.query(
+      `
         INSERT INTO products
         (
           name,
@@ -238,152 +355,163 @@ router.post(
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
-        [
-          name,
-          weight,
-          Number(price),
-          category,
-          Number(stock || 0),
-          sku || null,
-          barcode || null,
-          Number(gst_rate || 0),
-          hsn_code || null,
-          primaryImage,
-          0,
-          0,
-        ]
-      );
+      [
+        name,
+        finalWeight,
+        finalPrice,
+        category,
+        finalStock,
+        sku || null,
+        barcode || null,
+        Number(gst_rate || 0),
+        hsn_code || null,
+        primaryImage,
+        0,
+        0,
+      ],
+    );
 
-      const productId = result.insertId;
+    const productId = result.insertId;
 
-      for (let i = 0; i < imageNames.length; i++) {
-        await connection.query(
-          `
+    // Save variants
+    if (variants?.length) {
+      await saveVariants(connection, productId, variants);
+    }
+
+    // Save product images
+    for (let i = 0; i < imageNames.length; i++) {
+      await connection.query(
+        `
           INSERT INTO product_images
           (product_id, image, sort_order)
           VALUES (?, ?, ?)
           `,
-          [productId, imageNames[i], i]
-        );
-      }
-
-      await connection.commit();
-
-      res.json({
-        success: true,
-        message: "Product added successfully",
-        productId,
-        image: primaryImage,
-        images: imageNames,
-      });
-    } catch (error) {
-      await connection.rollback();
-
-      console.error("ADD PRODUCT ERROR:", error);
-
-      res.status(500).json({
-        success: false,
-        message: error.message || "Product add failed",
-      });
-    } finally {
-      connection.release();
+        [productId, imageNames[i], i],
+      );
     }
+
+    await connection.commit();
+
+    res.json({
+      success: true,
+      message: "Product added successfully",
+      productId,
+      image: primaryImage,
+      images: imageNames,
+      variants: variants || [],
+    });
+  } catch (error) {
+    await connection.rollback();
+
+    console.error("ADD PRODUCT ERROR:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message || "Product add failed",
+    });
+  } finally {
+    connection.release();
   }
-);
+});
 
 /* =====================================================
    UPDATE PRODUCT
 ===================================================== */
 
-router.put(
-  "/:id",
-  verifyAdmin,
-  uploadProductImages,
-  async (req, res) => {
-    const connection = await db.getConnection();
+router.put("/:id", verifyAdmin, uploadProductImages, async (req, res) => {
+  const connection = await db.getConnection();
 
-    try {
-      const { id } = req.params;
+  try {
+    const { id } = req.params;
 
-      const {
-        name,
-        weight,
-        price,
-        category,
-        stock,
-        sku,
-        barcode,
-        gst_rate,
-        hsn_code,
-      } = req.body;
+    const {
+      name,
+      weight,
+      price,
+      category,
+      stock,
+      sku,
+      barcode,
+      gst_rate,
+      hsn_code,
+    } = req.body;
 
-      const uploadedFiles = getUploadedImages(req);
+    const variants = parseVariants(req.body.variants);
 
-      const newImages = uploadedFiles.map(
-        (file) => file.filename
-      );
+    const uploadedFiles = getUploadedImages(req);
+    const newImages = uploadedFiles.map((file) => file.filename);
 
-      await connection.beginTransaction();
+    await connection.beginTransaction();
 
-      const [productRows] = await connection.query(
-        "SELECT * FROM products WHERE id = ? FOR UPDATE",
-        [id]
-      );
+    const [productRows] = await connection.query(
+      "SELECT * FROM products WHERE id = ? FOR UPDATE",
+      [id],
+    );
 
-      if (!productRows.length) {
-        await connection.rollback();
+    if (!productRows.length) {
+      await connection.rollback();
 
-        return res.status(404).json({
-          success: false,
-          message: "Product not found",
-        });
-      }
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
 
-      const currentProduct = productRows[0];
+    const currentProduct = productRows[0];
 
-      const [currentImages] = await connection.query(
-        `
+    const [currentImages] = await connection.query(
+      `
         SELECT image
         FROM product_images
         WHERE product_id = ?
         ORDER BY sort_order ASC, id ASC
         `,
-        [id]
+      [id],
+    );
+
+    const existingImagesFromDB = currentImages.length
+      ? currentImages.map((item) => item.image)
+      : currentProduct.image
+        ? [currentProduct.image]
+        : [];
+
+    const requestedExistingImages = parseExistingImages(
+      req.body.existingImages,
+    );
+
+    let finalImages =
+      requestedExistingImages !== null
+        ? requestedExistingImages
+        : existingImagesFromDB;
+
+    if (requestedExistingImages !== null) {
+      finalImages = finalImages.filter((image) =>
+        existingImagesFromDB.includes(image),
       );
+    }
 
-      const existingImagesFromDB = currentImages.length
-        ? currentImages.map((item) => item.image)
-        : currentProduct.image
-          ? [currentProduct.image]
-          : [];
+    finalImages = [...finalImages, ...newImages];
 
-      const requestedExistingImages = parseExistingImages(
-        req.body.existingImages
-      );
+    if (finalImages.length > 4) {
+      throw new Error("Maximum 4 images are allowed.");
+    }
 
-      let finalImages =
-        requestedExistingImages !== null
-          ? requestedExistingImages
-          : existingImagesFromDB;
+    const primaryImage = finalImages[0] || null;
 
-      // Keep only images belonging to this product.
-      if (requestedExistingImages !== null) {
-        finalImages = finalImages.filter((image) =>
-          existingImagesFromDB.includes(image)
-        );
-      }
+    // Preserve existing values if fields were omitted
+    const firstVariant = variants?.[0];
 
-      finalImages = [...finalImages, ...newImages];
+    const finalWeight =
+      firstVariant?.pack_size ?? weight ?? currentProduct.weight;
 
-      if (finalImages.length > 4) {
-        throw new Error("Maximum 4 images are allowed.");
-      }
+    const finalPrice =
+      firstVariant?.price ?? Number(price ?? currentProduct.price);
 
-      const primaryImage =
-        finalImages[0] || null;
+    const finalStock =
+      firstVariant?.stock ?? Number(stock ?? currentProduct.stock);
 
-      await connection.query(
-        `
+    await connection.query(
+      `
         UPDATE products
         SET
           name = ?,
@@ -398,59 +526,71 @@ router.put(
           image = ?
         WHERE id = ?
         `,
-        [
-          name,
-          weight,
-          Number(price),
-          category,
-          Number(stock || 0),
-          sku || null,
-          barcode || null,
-          Number(gst_rate || 0),
-          hsn_code || null,
-          primaryImage,
-          id,
-        ]
-      );
+      [
+        name ?? currentProduct.name,
+        finalWeight,
+        finalPrice,
+        category ?? currentProduct.category,
+        finalStock,
+        sku ?? currentProduct.sku,
+        barcode ?? currentProduct.barcode,
+        Number(gst_rate ?? currentProduct.gst_rate ?? 0),
+        hsn_code ?? currentProduct.hsn_code,
+        primaryImage,
+        id,
+      ],
+    );
 
+    // Replace variants only when variants were sent
+    if (variants !== null) {
       await connection.query(
-        "DELETE FROM product_images WHERE product_id = ?",
-        [id]
+        "DELETE FROM product_variants WHERE product_id = ?",
+        [id],
       );
 
-      for (let i = 0; i < finalImages.length; i++) {
-        await connection.query(
-          `
+      if (variants.length) {
+        await saveVariants(connection, Number(id), variants);
+      }
+    }
+
+    // Replace gallery records
+    await connection.query("DELETE FROM product_images WHERE product_id = ?", [
+      id,
+    ]);
+
+    for (let i = 0; i < finalImages.length; i++) {
+      await connection.query(
+        `
           INSERT INTO product_images
           (product_id, image, sort_order)
           VALUES (?, ?, ?)
           `,
-          [id, finalImages[i], i]
-        );
-      }
-
-      await connection.commit();
-
-      res.json({
-        success: true,
-        message: "Product updated successfully",
-        image: primaryImage,
-        images: finalImages,
-      });
-    } catch (error) {
-      await connection.rollback();
-
-      console.error("UPDATE PRODUCT ERROR:", error);
-
-      res.status(500).json({
-        success: false,
-        message: error.message || "Update failed",
-      });
-    } finally {
-      connection.release();
+        [id, finalImages[i], i],
+      );
     }
+
+    await connection.commit();
+
+    res.json({
+      success: true,
+      message: "Product updated successfully",
+      image: primaryImage,
+      images: finalImages,
+      variants: variants,
+    });
+  } catch (error) {
+    await connection.rollback();
+
+    console.error("UPDATE PRODUCT ERROR:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message || "Update failed",
+    });
+  } finally {
+    connection.release();
   }
-);
+});
 
 /* =====================================================
    DELETE PRODUCT
@@ -464,15 +604,17 @@ router.delete("/:id", verifyAdmin, async (req, res) => {
 
     await connection.beginTransaction();
 
+    await connection.query("DELETE FROM product_images WHERE product_id = ?", [
+      id,
+    ]);
+
+    // Explicitly delete variants
     await connection.query(
-      "DELETE FROM product_images WHERE product_id = ?",
-      [id]
+      "DELETE FROM product_variants WHERE product_id = ?",
+      [id],
     );
 
-    await connection.query(
-      "DELETE FROM products WHERE id = ?",
-      [id]
-    );
+    await connection.query("DELETE FROM products WHERE id = ?", [id]);
 
     await connection.commit();
 
