@@ -28,7 +28,40 @@ function ProductDetail() {
   const [showLogin, setShowLogin] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Fetch product
+  // ================= IMAGE URL HELPER =================
+
+  const getImageUrl = (image) => {
+    if (!image) return "/placeholder.png";
+
+    // Support string filenames and database image objects
+    const imageName =
+      typeof image === "string"
+        ? image
+        : image.image || image.filename || image.file_name || "";
+
+    if (!imageName) return "/placeholder.png";
+
+    // Already an absolute URL
+    if (/^https?:\/\//i.test(imageName)) {
+      return imageName;
+    }
+
+    // Already contains uploads path
+    if (imageName.startsWith("/uploads/")) {
+      return `${BASE_URL}${imageName}`;
+    }
+
+    // Stored as products/filename.webp
+    if (imageName.startsWith("products/")) {
+      return `${BASE_URL}/uploads/${imageName}`;
+    }
+
+    // Stored as filename.webp
+    return `${BASE_URL}/uploads/products/${imageName}`;
+  };
+
+  // ================= FETCH PRODUCT =================
+
   useEffect(() => {
     let active = true;
 
@@ -45,8 +78,11 @@ function ProductDetail() {
         setProduct(data);
 
         const images =
-          data.images?.length > 0
-            ? data.images
+          Array.isArray(data.images) && data.images.length > 0
+            ? [...data.images].sort(
+                (a, b) =>
+                  (Number(a?.sort_order) || 0) - (Number(b?.sort_order) || 0),
+              )
             : data.image
               ? [data.image]
               : [];
@@ -73,23 +109,20 @@ function ProductDetail() {
     };
   }, [id]);
 
-  // Image URL helper
-  const getImageUrl = (image) => {
-    if (!image) return "/placeholder.png";
+  // ================= GALLERY =================
 
-    return `${BASE_URL}/uploads/products/${image}`;
-  };
-
-  // Gallery
   const galleryImages = product
-    ? product.images?.length > 0
-      ? product.images
+    ? Array.isArray(product.images) && product.images.length > 0
+      ? [...product.images].sort(
+          (a, b) => (Number(a?.sort_order) || 0) - (Number(b?.sort_order) || 0),
+        )
       : product.image
         ? [product.image]
         : []
     : [];
 
-  // Add to cart
+  // ================= ADD TO CART =================
+
   const addToCart = async () => {
     const token = localStorage.getItem("token");
     const customerId = localStorage.getItem("customerId");
@@ -136,7 +169,8 @@ function ProductDetail() {
     }
   };
 
-  // Buy now
+  // ================= BUY NOW =================
+
   const buyNow = async () => {
     const customerId = localStorage.getItem("customerId");
 
@@ -152,22 +186,31 @@ function ProductDetail() {
     }
   };
 
+  // ================= LOADING =================
+
   if (loading) {
     return <h2 className="pdp-loading">Loading product...</h2>;
   }
+
+  // ================= PRODUCT NOT FOUND =================
 
   if (!product) {
     return (
       <div className="pdp-not-found">
         <h2>Product not found</h2>
+
         <button onClick={() => navigate("/shop")}>Back to Shop</button>
       </div>
     );
   }
 
+  // ================= PRICE CALCULATIONS =================
+
   const unitPrice = Number(product.price || 0);
   const subtotal = unitPrice * quantity;
   const savings = quantity * 100;
+
+  // ================= UI =================
 
   return (
     <>
@@ -176,6 +219,7 @@ function ProductDetail() {
       <div className="product-detail-page">
         <div className="product-detail-wrapper">
           {/* LEFT - PRODUCT GALLERY */}
+
           <div className="product-detail-left">
             <div className="product-main-image">
               {mainImage ? (
@@ -194,12 +238,13 @@ function ProductDetail() {
             </div>
 
             {/* IMAGE THUMBNAILS */}
+
             {galleryImages.length > 0 && (
               <div className="product-thumbnails">
                 {galleryImages.map((img, index) => (
                   <button
                     type="button"
-                    key={`${img}-${index}`}
+                    key={`${index}-${typeof img === "string" ? img : img.image}`}
                     className={mainImage === img ? "active" : ""}
                     onClick={() => setMainImage(img)}
                     aria-label={`View product image ${index + 1}`}
@@ -220,6 +265,7 @@ function ProductDetail() {
           </div>
 
           {/* RIGHT - PRODUCT DETAILS */}
+
           <div className="product-detail-right">
             <h1 className="product-title">{product.name}</h1>
 
@@ -227,6 +273,7 @@ function ProductDetail() {
               {[1, 2, 3, 4, 5].map((star) => (
                 <FaStar key={star} />
               ))}
+
               <span>4.8</span>
             </div>
 
@@ -237,6 +284,8 @@ function ProductDetail() {
                 maximumFractionDigits: 2,
               })}
             </div>
+
+            {/* PACK SIZE */}
 
             <h4 className="product-label">Select Pack Size</h4>
 
@@ -251,6 +300,8 @@ function ProductDetail() {
                 </button>
               ))}
             </div>
+
+            {/* QUANTITY */}
 
             <h4 className="product-label">Quantity</h4>
 
@@ -273,6 +324,7 @@ function ProductDetail() {
             </div>
 
             {/* PRICE SUMMARY */}
+
             <div className="product-summary">
               <div className="product-summary-row">
                 <span>Unit Price:</span>
@@ -300,6 +352,7 @@ function ProductDetail() {
             </div>
 
             {/* ACTION BUTTONS */}
+
             <div className="product-buttons">
               <button className="product-cart-btn" onClick={addToCart}>
                 <FaShoppingCart />
@@ -315,6 +368,7 @@ function ProductDetail() {
         </div>
 
         {/* RELATED PRODUCTS */}
+
         <RelatedProducts
           currentProductId={product.id}
           category={product.category}
