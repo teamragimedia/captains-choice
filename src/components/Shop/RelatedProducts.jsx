@@ -9,23 +9,36 @@ function RelatedProducts({ currentProductId, category }) {
   const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   // IMAGE URL HELPER
   const getImageUrl = (image) => {
     if (!image) return "/placeholder.png";
 
-    // If the API already returns a complete URL
-    if (image.startsWith("http://") || image.startsWith("https://")) {
-      return image;
+    const imageName =
+      typeof image === "string"
+        ? image
+        : image.image || image.filename || image.file_name || "";
+
+    if (!imageName) return "/placeholder.png";
+
+    if (/^https?:\/\//i.test(imageName)) {
+      return imageName;
     }
 
-    // If the API returns an uploads path
-    if (image.startsWith("/uploads/")) {
-      return `${IMAGE_BASE_URL}${image}`;
+    if (imageName.startsWith("/uploads/")) {
+      return `${IMAGE_BASE_URL}${imageName}`;
     }
 
-    // If the API returns a filename only
-    return `${IMAGE_BASE_URL}/uploads/products/${image}`;
+    if (imageName.startsWith("uploads/")) {
+      return `${IMAGE_BASE_URL}/${imageName}`;
+    }
+
+    if (imageName.startsWith("products/")) {
+      return `${IMAGE_BASE_URL}/uploads/${imageName}`;
+    }
+
+    return `${IMAGE_BASE_URL}/uploads/products/${imageName}`;
   };
 
   // FETCH RELATED PRODUCTS
@@ -33,15 +46,11 @@ function RelatedProducts({ currentProductId, category }) {
     let active = true;
 
     const fetchRelatedProducts = async () => {
-      if (!category) {
-        setProducts([]);
-        return;
-      }
-
       try {
-        const res = await API.get(
-          `/products?category=${encodeURIComponent(category.trim().toLowerCase())}`,
-        );
+        setLoading(true);
+
+        // Fetch all products
+        const res = await API.get("/products");
 
         if (!active) return;
 
@@ -49,17 +58,39 @@ function RelatedProducts({ currentProductId, category }) {
           ? res.data
           : res.data?.products || [];
 
-        const filtered = productList.filter(
-          (item) =>
-            Number(item.id) !== Number(currentProductId) &&
-            item.category?.trim().toLowerCase() ===
-              category.trim().toLowerCase(),
+        // Exclude current product
+        const otherProducts = productList.filter(
+          (item) => Number(item.id) !== Number(currentProductId),
         );
 
-        setProducts(filtered.slice(0, 4));
+        // Prioritize same-category products
+        const normalizedCategory = String(category || "")
+          .trim()
+          .toLowerCase();
+
+        const sameCategory = otherProducts.filter(
+          (item) =>
+            String(item.category || "")
+              .trim()
+              .toLowerCase() === normalizedCategory,
+        );
+
+        // If same-category products are unavailable,
+        // show other products instead.
+        const finalProducts =
+          sameCategory.length > 0 ? sameCategory : otherProducts;
+
+        setProducts(finalProducts.slice(0, 4));
       } catch (error) {
         console.error("RELATED PRODUCTS ERROR:", error);
-        if (active) setProducts([]);
+
+        if (active) {
+          setProducts([]);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
@@ -116,13 +147,24 @@ function RelatedProducts({ currentProductId, category }) {
     }
   };
 
+  if (loading) {
+    return (
+      <div className="related-section">
+        <h2>Related Products</h2>
+        <p>Loading products...</p>
+      </div>
+    );
+  }
+
   if (products.length === 0) return null;
 
   return (
     <div className="related-section">
       <h2>Related Products</h2>
 
-      <p className="related-subtitle">Similar items from {category}</p>
+      <p className="related-subtitle">
+        Similar items from {category || "our collection"}
+      </p>
 
       <div className="related-grid">
         {products.map((item) => (
@@ -131,10 +173,9 @@ function RelatedProducts({ currentProductId, category }) {
             key={item.id}
             onClick={() => handleProductClick(item.id)}
           >
-            {/* PRODUCT IMAGE */}
             <div className="related-image-box">
               <img
-                src={getImageUrl(item.image)}
+                src={getImageUrl(item.images?.[0] || item.image)}
                 alt={item.name}
                 loading="lazy"
                 onError={(e) => {
@@ -144,7 +185,6 @@ function RelatedProducts({ currentProductId, category }) {
               />
             </div>
 
-            {/* PRODUCT DETAILS */}
             <div className="related-content">
               <p className="related-category">{item.category}</p>
 
