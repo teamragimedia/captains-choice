@@ -2177,3 +2177,367 @@
     padding: 0;
   }
 }
+
+/* MULTIPLE PRODUCT IMAGE UPLOAD */
+
+.product-multiple-upload {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.product-multiple-upload small {
+  display: block;
+  margin-top: 8px;
+  color: #777;
+  font-size: 12px;
+}
+
+.image-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 150px));
+  gap: 15px;
+  margin-top: 18px;
+}
+
+.image-preview-item {
+  position: relative;
+  padding: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  min-width: 0;
+}
+
+.image-preview-item img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #f7f7f7;
+}
+
+.image-preview-item .primary-image-label {
+  display: block;
+  margin-top: 8px;
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.image-preview-item button {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px;
+  border: none;
+  border-radius: 6px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.image-preview-item button:hover {
+  background: #b91c1c;
+}
+
+.product-form-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 15px;
+  flex-wrap: wrap;
+}
+
+.cancel-edit-btn {
+  padding: 12px 20px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.product-form-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* PDP IMAGE GALLERY */
+
+.product-detail-left {
+  min-width: 0;
+}
+
+.product-main-image {
+  width: 100%;
+  min-height: 460px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #f5f5f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.product-main-image img {
+  width: 100%;
+  height: 460px;
+  object-fit: contain;
+  padding: 20px;
+}
+
+.product-thumbnails {
+  display: flex;
+  gap: 12px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+.product-thumbnails button {
+  height: 102px;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.product-thumbnails button.active {
+  border: 2px solid #1746b5;
+}
+
+.product-thumbnails button:hover {
+  border-color: #1746b5;
+}
+
+.product-thumbnails button img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.no-product-image {
+  width: 100%;
+  min-height: 460px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888;
+}
+
+.pdp-loading,
+.pdp-not-found {
+  padding: 100px 20px;
+  text-align: center;
+}
+
+.pdp-not-found button {
+  margin-top: 20px;
+  padding: 12px 25px;
+  background: #1746b5;
+  color: white;
+  border-radius: 8px;
+}
+
+@media (max-width: 768px) {
+  .product-main-image,
+  .product-main-image img {
+    min-height: 320px;
+    height: 320px;
+  }
+
+  .product-thumbnails button {
+    width: 68px;
+    height: 68px;
+  }
+
+  .no-product-image {
+    min-height: 320px;
+  }
+
+  .image-preview-grid {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  }
+}
+
+/* =========================================
+   INVOICE PRINT / PDF FIX
+========================================= */
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  /* Hide entire admin page */
+  body * {
+    visibility: hidden !important;
+  }
+
+  /* Show only invoice modal */
+  .invoice-overlay,
+  .invoice-overlay * {
+    visibility: visible !important;
+  }
+
+  /* Remove modal overlay positioning */
+  .invoice-overlay {
+    position: absolute !important;
+    inset: 0 !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    z-index: 999999 !important;
+  }
+
+  /* Reset modal dimensions */
+  .invoice-modal {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    transform: none !important;
+  }
+
+  /* Hide modal controls */
+  .no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Invoice content */
+  .invoice-document {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    color: #111827 !important;
+    background: #ffffff !important;
+    font-size: 11px !important;
+    line-height: 1.6 !important;
+    box-shadow: none !important;
+  }
+
+  .invoice-document h1 {
+    font-size: 25px !important;
+    color: #123b83 !important;
+  }
+
+  .invoice-document h2 {
+    font-size: 18px !important;
+  }
+
+  .invoice-document h3 {
+    font-size: 14px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .invoice-document p {
+    margin: 5px 0 !important;
+    color: #374151 !important;
+  }
+
+  .invoice-document hr {
+    border: 0 !important;
+    border-top: 1px solid #cbd5e1 !important;
+    margin: 14px 0 !important;
+  }
+
+  /* Invoice tables */
+  .invoice-items-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    margin-top: 12px !important;
+    page-break-inside: auto !important;
+  }
+
+  .invoice-items-table th,
+  .invoice-items-table td {
+    padding: 10px !important;
+    border: 1px solid #e5e7eb !important;
+    text-align: left !important;
+    color: #111827 !important;
+  }
+
+  .invoice-items-table thead {
+    display: table-header-group !important;
+  }
+
+  .invoice-items-table tfoot {
+    display: table-footer-group !important;
+  }
+
+  .invoice-items-table tr {
+    page-break-inside: avoid !important;
+  }
+
+  .invoice-customer-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 25px !important;
+    margin: 20px 0 !important;
+  }
+
+  .invoice-note {
+    margin-top: 20px !important;
+    font-size: 10px !important;
+  }
+
+  /* Preserve background colours */
+  .invoice-document,
+  .invoice-document * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Prevent clipping */
+  .admin-order-modal,
+  .admin-order-overlay,
+  .invoice-document,
+  .invoice-modal {
+    overflow: visible !important;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+}

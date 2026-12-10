@@ -44,13 +44,60 @@ function getExpectedAmountPaise(totalPrice) {
   return Number.isSafeInteger(paise) ? paise : null;
 }
 
-/*
- * Remove only cart products that belong to this order.
- * Assumes cart.user_id stores the customer ID and
- * order_items.product_id identifies the purchased products.
- *
- * Call this only after confirming the order is paid.
- */
+/* =========================================================
+   AUTOMATIC INVOICE CREATION
+   Call only after Razorpay payment is confirmed.
+   Uses the caller's existing transaction.
+========================================================= */
+
+async function ensureInvoiceExists(connection, order) {
+  const orderId = Number(order.id);
+  const customerId = Number(order.customer_id);
+  const amount = Number(order.total_price);
+
+  if (
+    !Number.isSafeInteger(orderId) ||
+    orderId <= 0 ||
+    !Number.isSafeInteger(customerId) ||
+    customerId <= 0 ||
+    !Number.isFinite(amount) ||
+    amount <= 0
+  ) {
+    throw new Error(
+      `Cannot create invoice for order ${order.id}: invalid order data`,
+    );
+  }
+
+  const [existingInvoices] = await connection.query(
+    `SELECT id
+     FROM invoices
+     WHERE order_id = ?
+     LIMIT 1`,
+    [orderId],
+  );
+
+  if (existingInvoices.length > 0) {
+    return existingInvoices[0].id;
+  }
+
+  const [result] = await connection.query(
+    `INSERT INTO invoices
+       (customer_id, order_id, amount, status, created_by)
+     VALUES (?, ?, ?, 'Paid', NULL)`,
+    [customerId, orderId, amount.toFixed(2)],
+  );
+
+  console.log(
+    `Automatic invoice created for order ${orderId}; invoice record ID ${result.insertId}`,
+  );
+
+  return result.insertId;
+}
+
+/* =========================================================
+   CART CLEANUP
+========================================================= */
+
 async function clearPurchasedCartItems(connection, customerId, orderId) {
   await connection.query(
     `DELETE c
@@ -104,7 +151,6 @@ exports.verifyPayment = async (req, res) => {
     });
   }
 
-  // Verify the Razorpay checkout signature.
   const expectedSignature = crypto
     .createHmac("sha256", keySecret)
     .update(`${razorpay_order_id}|${razorpay_payment_id}`)
@@ -129,7 +175,6 @@ exports.verifyPayment = async (req, res) => {
     });
   }
 
-  // Independently confirm payment with Razorpay.
   let payment;
 
   try {
@@ -212,11 +257,7 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    /*
-     * Idempotent retry:
-     * If payment is already recorded, safely clean up the purchased
-     * products from the cart and return success.
-     */
+    /* Already-paid order: repair a missing invoice if necessary. */
     if (order.payment_status === "paid") {
       const [existingPayments] = await connection.query(
         `SELECT id
@@ -239,6 +280,8 @@ exports.verifyPayment = async (req, res) => {
           message: "Payment records require manual review",
         });
       }
+
+      await ensureInvoiceExists(connection, order);
 
       await clearPurchasedCartItems(connection, customerId, order.id);
 
@@ -263,7 +306,6 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    // Prevent one payment ID from being recorded twice.
     const [existingPayments] = await connection.query(
       `SELECT id
        FROM payments
@@ -283,7 +325,7 @@ exports.verifyPayment = async (req, res) => {
 
     await connection.query(
       `INSERT INTO payments
-        (order_id, payment_method, payment_id, amount, status)
+         (order_id, payment_method, payment_id, amount, status)
        VALUES (?, 'RAZORPAY', ?, ?, 'captured')`,
       [order.id, razorpay_payment_id, (payment.amount / 100).toFixed(2)],
     );
@@ -303,10 +345,11 @@ exports.verifyPayment = async (req, res) => {
       throw new Error("Order payment status could not be updated");
     }
 
-    // Clear only products purchased in this order.
+    /* Automatically create invoice in the same transaction. */
+    await ensureInvoiceExists(connection, order);
+
     await clearPurchasedCartItems(connection, customerId, order.id);
 
-    // Commit payment, order status and cart cleanup together.
     await connection.commit();
 
     return res.json({
@@ -401,7 +444,7 @@ exports.razorpayWebhook = async (req, res) => {
 
   const paymentEntity = event.payload?.payment?.entity;
 
-  // Record failed attempts, but leave the order available for retry.
+  /* Record failed attempts but leave the order available for retry. */
   if (eventType === "payment.failed") {
     let connection;
 
@@ -418,7 +461,9 @@ exports.razorpayWebhook = async (req, res) => {
 
       await connection.commit();
 
-      return res.status(200).json({ success: true });
+      return res.status(200).json({
+        success: true,
+      });
     } catch (error) {
       if (connection) {
         try {
@@ -449,7 +494,7 @@ exports.razorpayWebhook = async (req, res) => {
     return res.status(400).send("Payment entity is missing");
   }
 
-  // Confirm the captured payment independently with Razorpay.
+  /* Confirm captured payment directly with Razorpay. */
   let payment;
 
   try {
@@ -501,6 +546,7 @@ exports.razorpayWebhook = async (req, res) => {
 
     if (!orders.length) {
       await connection.rollback();
+
       return res.status(404).send("Matching order not found");
     }
 
@@ -508,6 +554,7 @@ exports.razorpayWebhook = async (req, res) => {
 
     if (order.payment_method !== "RAZORPAY") {
       await connection.rollback();
+
       return res.status(409).send("Order is not a Razorpay order");
     }
 
@@ -515,6 +562,7 @@ exports.razorpayWebhook = async (req, res) => {
 
     if (expectedAmount === null || payment.amount !== expectedAmount) {
       await connection.rollback();
+
       return res.status(409).send("Payment amount mismatch");
     }
 
@@ -537,6 +585,7 @@ exports.razorpayWebhook = async (req, res) => {
     } else {
       if (order.payment_status !== "pending") {
         await connection.rollback();
+
         return res.status(409).send("Order is not awaiting payment");
       }
 
@@ -550,6 +599,7 @@ exports.razorpayWebhook = async (req, res) => {
 
       if (existingPayments.length) {
         await connection.rollback();
+
         return res.status(409).send("Payment is already recorded");
       }
 
@@ -574,7 +624,9 @@ exports.razorpayWebhook = async (req, res) => {
       }
     }
 
-    // Also clean up on a verified webhook retry for an already-paid order.
+    /* Ensure every confirmed Razorpay payment has an invoice. */
+    await ensureInvoiceExists(connection, order);
+
     await clearPurchasedCartItems(connection, order.customer_id, order.id);
 
     await connection.query(
@@ -587,7 +639,9 @@ exports.razorpayWebhook = async (req, res) => {
 
     await connection.commit();
 
-    return res.status(200).json({ success: true });
+    return res.status(200).json({
+      success: true,
+    });
   } catch (error) {
     if (connection) {
       try {

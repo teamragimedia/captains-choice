@@ -1,18 +1,18 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
+import { getAnalytics } from "firebase/analytics";
 
-// 🔥 Replace with your Firebase config
 const firebaseConfig = {
-  apiKey: "AIzaSyCU4rOQVR0vAIxY33854APaaEsZ2bX_wN8",
-  authDomain: "ragimedia-b7f01.firebaseapp.com",
-  projectId: "ragimedia-b7f01",
-  storageBucket: "ragimedia-b7f01.firebasestorage.app",
-  messagingSenderId: "602777831424",
-  appId: "1:602777831424:web:19ed6dea18fff1b7c970e5",
-  measurementId: "G-7HE9QRW8XP",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
 const app = initializeApp(firebaseConfig);
 
-// ✅ Correct way (v9+)
 export const auth = getAuth(app);
+export const analytics = getAnalytics(app);
+export default app;

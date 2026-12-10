@@ -4,6 +4,9 @@ import { useState } from "react";
 // Layout
 import MainLayout from "./layout/MainLayout";
 
+//otptesting
+import PhoneOtpTest from "./PhoneOtpTest";
+
 // Pages
 import Account from "./pages/Account";
 import ProductAdmin from "./pages/admin/ProductAdmin";
@@ -227,6 +230,8 @@ function App() {
             </MainLayout>
           }
         />
+
+        <Route path="/otp-test" element={<PhoneOtpTest />} />
 
         <Route path="/admin-login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminLayout />}>

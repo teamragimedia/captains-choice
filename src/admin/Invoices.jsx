@@ -1,5 +1,5 @@
 import "./Admin.css";
-import API from "../api";
+import { AdminAPI as API } from "../api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 export default function Invoices() {
@@ -201,7 +201,11 @@ export default function Invoices() {
   };
 
   const printInvoice = () => {
-    window.print();
+    if (!selectedInvoice) return;
+
+    requestAnimationFrame(() => {
+      window.print();
+    });
   };
 
   const totalInvoiced = invoices.reduce(

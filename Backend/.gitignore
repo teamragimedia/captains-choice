@@ -10,3 +10,6 @@ dist/
 
 # logs
 npm-debug.log
+
+# Firebase Admin credentials
+/config/firebase-service-account.json

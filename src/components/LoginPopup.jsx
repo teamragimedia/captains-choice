@@ -6,50 +6,62 @@ import "../styles/LoginPopup.css";
 import logo from "../assets/logo1.png";
 import groceryImage from "../assets/grocery.png";
 import { useNavigate } from "react-router-dom";
-
-import API from "../api";
+import { PublicAPI } from "../api";
 
 const LoginPopup = ({ isOpen, onClose }) => {
   const { login } = useContext(AuthContext);
-
   const navigate = useNavigate();
 
   const [step, setStep] = useState(1);
-
   const [phone, setPhone] = useState("");
-
   const [otp, setOtp] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [firebaseIdToken, setFirebaseIdToken] = useState("");
 
   if (!isOpen) return null;
 
-  const validatePhone = (phone) => /^[6-9]\d{9}$/.test(phone);
+  const validatePhone = (value) => /^[6-9]\d{9}$/.test(value);
 
-  // ================= RECAPTCHA =================
+  // ================= RECAPTCHA RESET =================
+
+  const resetRecaptcha = () => {
+    if (window.recaptchaVerifier) {
+      try {
+        window.recaptchaVerifier.clear();
+      } catch (error) {
+        console.warn("reCAPTCHA cleanup:", error);
+      }
+    }
+
+    window.recaptchaVerifier = null;
+  };
+
+  // ================= RECAPTCHA SETUP =================
 
   const setupRecaptcha = () => {
-    if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(
-        auth,
-        "recaptcha-container",
-        {
-          size: "invisible",
-        },
-      );
-    }
+    resetRecaptcha();
+
+    window.recaptchaVerifier = new RecaptchaVerifier(auth, "send-otp-button", {
+      size: "invisible",
+    });
+
+    return window.recaptchaVerifier;
   };
 
   // ================= SEND OTP =================
 
   const handleSendOtp = async () => {
     if (!validatePhone(phone)) {
-      alert("Enter valid number");
+      setMessage("Please enter a valid 10-digit mobile number.");
       return;
     }
 
     try {
-      setupRecaptcha();
+      setLoading(true);
+      setMessage("");
 
-      const appVerifier = window.recaptchaVerifier;
+      const appVerifier = setupRecaptcha();
 
       const confirmation = await signInWithPhoneNumber(
         auth,
@@ -59,47 +71,102 @@ const LoginPopup = ({ isOpen, onClose }) => {
 
       window.confirmationResult = confirmation;
 
-      alert("OTP sent 📱");
-
+      setFirebaseIdToken("");
+      setOtp("");
       setStep(2);
-    } catch (err) {
-      console.error(err);
 
-      alert("Failed to send OTP");
+      setMessage("OTP sent successfully. Please check your phone.");
+    } catch (error) {
+      console.error("SEND OTP ERROR:", error);
+      resetRecaptcha();
+
+      if (error.code === "auth/invalid-app-credential") {
+        setMessage(
+          "Firebase could not verify this app. Please check the authorized domain and Firebase API key configuration.",
+        );
+      } else if (error.code === "auth/unauthorized-domain") {
+        setMessage(
+          "This website domain is not authorized in Firebase Authentication.",
+        );
+      } else if (error.code === "auth/billing-not-enabled") {
+        setMessage(
+          "Firebase billing is not enabled for real SMS authentication.",
+        );
+      } else if (error.code === "auth/too-many-requests") {
+        setMessage("Too many OTP attempts. Please wait before trying again.");
+      } else {
+        setMessage(error.message || "Failed to send OTP.");
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
   // ================= VERIFY OTP =================
 
   const handleVerifyOtp = async () => {
+    if (!firebaseIdToken && otp.length !== 6) {
+      setMessage("Please enter the 6-digit OTP.");
+      return;
+    }
+
     try {
-      // Firebase verification
-      await window.confirmationResult.confirm(otp);
+      setLoading(true);
+      setMessage("");
 
-      // Backend login
-      const res = await API.post("/verify-otp", {
-        phone,
-      });
+      let idToken = firebaseIdToken;
 
-      console.log("FULL RESPONSE:", res.data);
+      // STEP 1: Verify OTP with Firebase
+      if (!idToken) {
+        if (!window.confirmationResult) {
+          throw new Error("Please request a new OTP.");
+        }
 
-      // SAVE USER DATA
+        const confirmationResult = await window.confirmationResult.confirm(otp);
 
+        const firebaseUser = confirmationResult.user;
+
+        idToken = await firebaseUser.getIdToken(true);
+
+        setFirebaseIdToken(idToken);
+
+        console.log("Firebase UID:", firebaseUser.uid);
+        console.log("Verified phone:", firebaseUser.phoneNumber);
+      }
+
+      // STEP 2: Verify Firebase token with Node.js backend
+      const res = await PublicAPI.post(
+        "/auth/firebase-login",
+        {},
+        {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        },
+      );
+
+      console.log("BACKEND LOGIN RESPONSE:", res.data);
+
+      if (!res.data?.success || !res.data?.token || !res.data?.customerId) {
+        throw new Error(res.data?.message || "Backend authentication failed.");
+      }
+
+      // STEP 3: Save application JWT and customer ID
       localStorage.setItem("customerId", res.data.customerId);
-
       localStorage.setItem("token", res.data.token);
 
-      console.log("TOKEN SAVED:", res.data.token);
-
-      // update auth context
-
+      // STEP 4: Update existing AuthContext
       login(res.data.token, res.data.customerId);
 
-      alert("Login successful ✅");
+      // STEP 5: Clear authentication state
+      setFirebaseIdToken("");
+      window.confirmationResult = null;
+      resetRecaptcha();
 
-      console.log("isNewUser:", res.data?.isNewUser);
+      alert("Login successful!");
 
-      if (res.data?.isNewUser) {
+      // STEP 6: Navigate based on profile status
+      if (res.data.isNewUser) {
         navigate("/account");
       } else {
         navigate("/");
@@ -107,10 +174,46 @@ const LoginPopup = ({ isOpen, onClose }) => {
 
       onClose();
     } catch (error) {
-      console.error(error);
+      console.error("VERIFY OTP / BACKEND LOGIN ERROR:", error);
 
-      alert("Invalid OTP ❌");
+      const errorMessage =
+        error.response?.data?.message ||
+        error.message ||
+        "Login failed. Please try again.";
+
+      setMessage(errorMessage);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  // ================= CHANGE PHONE =================
+
+  const handleChangePhone = () => {
+    resetRecaptcha();
+
+    window.confirmationResult = null;
+
+    setStep(1);
+    setOtp("");
+    setFirebaseIdToken("");
+    setMessage("");
+  };
+
+  // ================= CLOSE POPUP =================
+
+  const handleClose = () => {
+    resetRecaptcha();
+
+    window.confirmationResult = null;
+
+    setStep(1);
+    setPhone("");
+    setOtp("");
+    setMessage("");
+    setFirebaseIdToken("");
+
+    onClose();
   };
 
   return (
@@ -130,14 +233,23 @@ const LoginPopup = ({ isOpen, onClose }) => {
               <label>Enter Phone Number</label>
 
               <input
-                type="text"
-                placeholder="+91 98765 43210"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="98765 43210"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                disabled={loading}
               />
 
-              <button className="continue-btn" onClick={handleSendOtp}>
-                Continue
+              <button
+                id="send-otp-button"
+                className="continue-btn"
+                onClick={handleSendOtp}
+                disabled={loading}
+                type="button"
+              >
+                {loading ? "Sending OTP..." : "Continue"}
               </button>
             </>
           )}
@@ -148,23 +260,48 @@ const LoginPopup = ({ isOpen, onClose }) => {
 
               <input
                 type="text"
-                placeholder="Enter OTP"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Enter 6-digit OTP"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                disabled={loading || !!firebaseIdToken}
               />
 
-              <button className="continue-btn" onClick={handleVerifyOtp}>
-                Verify OTP
+              <button
+                className="continue-btn"
+                onClick={handleVerifyOtp}
+                disabled={loading || (!firebaseIdToken && otp.length !== 6)}
+                type="button"
+              >
+                {loading
+                  ? "Verifying..."
+                  : firebaseIdToken
+                    ? "Complete Login"
+                    : "Verify OTP"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleChangePhone}
+                disabled={loading}
+                className="continue-btn"
+              >
+                Change Phone Number
               </button>
             </>
+          )}
+
+          {message && (
+            <p className="terms" role="status">
+              {message}
+            </p>
           )}
 
           <p className="terms">
             By continuing, you agree to our
             <span> Terms & Privacy Policy</span>
           </p>
-
-          <div id="recaptcha-container"></div>
         </div>
 
         {/* RIGHT */}
@@ -173,7 +310,7 @@ const LoginPopup = ({ isOpen, onClose }) => {
           <img src={groceryImage} alt="groceries" />
         </div>
 
-        <span className="close-btn" onClick={onClose}>
+        <span className="close-btn" onClick={handleClose}>
           ×
         </span>
       </div>

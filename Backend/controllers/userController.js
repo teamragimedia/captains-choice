@@ -2,8 +2,17 @@ const db = require("../config/db");
 
 exports.getProfile = async (req, res) => {
   try {
-    const userId = req.user.id;
+    // Get authenticated customer ID from JWT middleware
+    const userId = req.customerId;
 
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    // Fetch customer details
     const [user] = await db.query(
       `
       SELECT *
@@ -13,6 +22,14 @@ exports.getProfile = async (req, res) => {
       [userId],
     );
 
+    if (user.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+      });
+    }
+
+    // Fetch customer addresses
     const [addresses] = await db.query(
       `
       SELECT *
@@ -22,14 +39,15 @@ exports.getProfile = async (req, res) => {
       [userId],
     );
 
-    res.json({
+    return res.json({
       user: user[0],
       addresses,
     });
   } catch (err) {
-    console.log(err);
+    console.error("GET CUSTOMER PROFILE ERROR:", err);
 
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
       message: "Server Error",
     });
   }

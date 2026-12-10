@@ -8,18 +8,53 @@ const BASE_URL = isLocalhost
   ? import.meta.env.VITE_SERVER_URL_LOCAL
   : import.meta.env.VITE_SERVER_URL;
 
-const API = axios.create({
-  baseURL: `${BASE_URL}/api`,
-});
+if (!BASE_URL) {
+  console.error("API URL missing. Check environment variables.");
+}
 
-API.interceptors.request.use((config) => {
-  const adminToken = localStorage.getItem("adminToken");
+const API_BASE_URL = `${(BASE_URL || "http://localhost:5000").replace(
+  /\/+$/,
+  "",
+)}/api`;
 
-  if (adminToken) {
-    config.headers.Authorization = `Bearer ${adminToken}`;
+const createAPIClient = (tokenKey = null) => {
+  const client = axios.create({
+    baseURL: API_BASE_URL,
+    timeout: 20000,
+    headers: {
+      Accept: "application/json",
+    },
+  });
+
+  if (tokenKey) {
+    client.interceptors.request.use(
+      (config) => {
+        const token = localStorage.getItem(tokenKey);
+
+        config.headers = config.headers || {};
+
+        delete config.headers.Authorization;
+
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+
+        return config;
+      },
+      (error) => Promise.reject(error),
+    );
   }
 
-  return config;
-});
+  return client;
+};
+
+// Customer API
+const API = createAPIClient("token");
+
+// Admin API
+export const AdminAPI = createAPIClient("adminToken");
+
+// Public API
+export const PublicAPI = createAPIClient();
 
 export default API;

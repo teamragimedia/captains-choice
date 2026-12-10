@@ -1,22 +1,20 @@
 const express = require("express");
-
-const auth = require("../middleware/Auth");
-
 const router = express.Router();
 
 const db = require("../config/db");
+const auth = require("../middleware/Auth");
+
+const { getProfile } = require("../controllers/userController");
 
 /* ================= GET PROFILE ================= */
 
-router.get("/me", async (req, res) => {
+router.get("/profile", auth, getProfile);
+
+/* ================= GET CUSTOMER DETAILS ================= */
+
+router.get("/me", auth, async (req, res) => {
   try {
     const customerId = req.customerId;
-
-    if (!customerId) {
-      return res.status(400).json({
-        message: "No customerId",
-      });
-    }
 
     const [result] = await db.query(
       `
@@ -45,15 +43,9 @@ router.get("/me", async (req, res) => {
 
 /* ================= SUBMIT PROFILE ================= */
 
-router.post("/submit-profile", async (req, res) => {
+router.post("/submit-profile", auth, async (req, res) => {
   try {
     const customerId = req.customerId;
-
-    if (!customerId) {
-      return res.status(401).json({
-        message: "Unauthorized",
-      });
-    }
 
     const {
       business_name = "",
@@ -66,41 +58,45 @@ router.post("/submit-profile", async (req, res) => {
       monthly_volume = "",
     } = req.body;
 
-    // ================= CHECK =================
-
+    // Check existing profile status
     const [checkResult] = await db.query(
       `
-          SELECT is_profile_submitted
-          FROM customers
-          WHERE id = ?
-          `,
+      SELECT is_profile_submitted
+      FROM customers
+      WHERE id = ?
+      `,
       [customerId],
     );
 
-    if (checkResult[0]?.is_profile_submitted) {
+    if (checkResult.length === 0) {
+      return res.status(404).json({
+        message: "User not found",
+      });
+    }
+
+    if (checkResult[0].is_profile_submitted) {
       return res.status(400).json({
         message: "Already submitted",
       });
     }
 
-    // ================= UPDATE =================
-
+    // Update customer profile
     await db.query(
       `
-        UPDATE customers
-        SET
-          business_name = ?,
-          name = ?,
-          email = ?,
-          phone = ?,
-          gst = ?,
-          fssai = ?,
-          business_type = ?,
-          monthly_volume = ?,
-          is_profile_submitted = 1,
-          is_profile_approved = 0
-        WHERE id = ?
-        `,
+      UPDATE customers
+      SET
+        business_name = ?,
+        name = ?,
+        email = ?,
+        phone = ?,
+        gst = ?,
+        fssai = ?,
+        business_type = ?,
+        monthly_volume = ?,
+        is_profile_submitted = 1,
+        is_profile_approved = 0
+      WHERE id = ?
+      `,
       [
         business_name,
         name,
@@ -135,10 +131,10 @@ router.put("/approve/:id", async (req, res) => {
 
     await db.query(
       `
-        UPDATE customers
-        SET is_profile_approved = 1
-        WHERE id = ?
-        `,
+      UPDATE customers
+      SET is_profile_approved = 1
+      WHERE id = ?
+      `,
       [id],
     );
 
@@ -170,11 +166,5 @@ router.get("/stats", async (req, res) => {
     });
   }
 });
-
-/* ================= PROFILE (AUTH) ================= */
-
-const { getProfile } = require("../controllers/userController");
-
-router.get("/profile", auth, getProfile);
 
 module.exports = router;
