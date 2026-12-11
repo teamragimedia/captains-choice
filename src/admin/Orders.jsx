@@ -1,5 +1,5 @@
 import "./Admin.css";
-import API from "../api";
+import { AdminAPI } from "../api";
 import { useCallback, useEffect, useState } from "react";
 
 const ORDER_STATUSES = [
@@ -26,7 +26,7 @@ export default function Orders() {
       setLoading(true);
       setError("");
 
-      const res = await API.get("/orders");
+      const res = await AdminAPI.get("/orders");
       const data = res.data;
 
       setOrders(Array.isArray(data) ? data : data?.orders || []);
@@ -51,7 +51,7 @@ export default function Orders() {
       setError("");
       setSuccess("");
 
-      const res = await API.get(`/orders/admin/${orderId}`);
+      const res = await AdminAPI.get(`/orders/admin/${orderId}`);
       const rawOrder = res.data?.order || res.data;
 
       if (!rawOrder || !rawOrder.id) {
@@ -115,7 +115,7 @@ export default function Orders() {
       setError("");
       setSuccess("");
 
-      const res = await API.patch(`/orders/${selectedOrder.id}/status`, {
+      const res = await AdminAPI.patch(`/orders/${selectedOrder.id}/status`, {
         status: nextStatus,
       });
 
