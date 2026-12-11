@@ -307,7 +307,13 @@ const LoginPopup = ({ isOpen, onClose }) => {
         {/* RIGHT */}
 
         <div className="popup-right">
-          <img src={groceryImage} alt="groceries" />
+          <img
+            src={groceryImage}
+            alt="Groceries"
+            onError={(e) => {
+              console.error("Image failed to load:", e.currentTarget.src);
+            }}
+          />
         </div>
 
         <span className="close-btn" onClick={handleClose}>
