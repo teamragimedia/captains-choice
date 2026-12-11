@@ -72,3 +72,25 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.view-all-categories {
+  display: flex;
+  justify-content: center;
+  margin-top: 30px;
+}
+
+.view-all-categories a {
+  display: inline-block;
+  padding: 13px 28px;
+  color: #ffffff;
+  background: #073b9b;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.3s ease;
+}
+
+.view-all-categories a:hover {
+  background: #052d78;
+}

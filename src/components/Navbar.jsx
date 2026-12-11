@@ -66,7 +66,7 @@ function Navbar({ openLogin }) {
               scale: 1.1,
             }}
           >
-            <Link to="/products">For Vendors</Link>
+            <Link to="/about">About us</Link>
           </motion.div>
 
           <motion.div

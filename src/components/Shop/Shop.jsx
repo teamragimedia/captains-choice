@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+
 import API from "../../api";
 
 import Breadcrumb from "./Breadcrumb";
@@ -7,48 +9,84 @@ import ProductGrid from "./ProductGrid";
 
 import "./Shop.css";
 
-// 🔥 normalize helper
-const normalize = (str) => str.toLowerCase().replace(/&/g, "and").trim();
+// Normalize category names for comparison
+const normalize = (str = "") =>
+  String(str).toLowerCase().replace(/&/g, "and").replace(/\s+/g, " ").trim();
 
 function Shop() {
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [products, setProducts] = useState([]);
   const [filtered, setFiltered] = useState([]);
 
-  const [category, setCategory] = useState("All Products");
+  const [category, setCategory] = useState(
+    searchParams.get("category") || "All Products",
+  );
+
   const [search, setSearch] = useState("");
   const [sortType, setSortType] = useState("popular");
 
-  // ✅ Fetch products
+  // Read category whenever URL changes
   useEffect(() => {
-    API.get("/products")
-      .then((res) => {
-        setProducts(res.data);
-        setFiltered(res.data);
-      })
-      .catch((err) => console.log(err));
+    const urlCategory = searchParams.get("category");
+
+    setCategory(urlCategory || "All Products");
+  }, [searchParams]);
+
+  // Fetch products
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const res = await API.get("/products");
+
+        const productData = Array.isArray(res.data)
+          ? res.data
+          : res.data?.products || [];
+
+        setProducts(productData);
+      } catch (error) {
+        console.error("Error fetching products:", error);
+        setProducts([]);
+      }
+    };
+
+    fetchProducts();
   }, []);
 
-  //sort logic
+  // Change category and update URL
+  const handleCategoryChange = (newCategory) => {
+    setCategory(newCategory);
+
+    if (newCategory === "All Products") {
+      setSearchParams({});
+    } else {
+      setSearchParams({ category: newCategory });
+    }
+  };
+
+  // Filter and sort products
   useEffect(() => {
     let temp = [...products];
 
     // Category filter
-    if (category !== "All Products") {
+    if (normalize(category) !== normalize("All Products")) {
       temp = temp.filter(
-        (p) => p.category && normalize(p.category) === normalize(category),
+        (product) => normalize(product.category) === normalize(category),
       );
     }
 
-    // Search
-    if (search) {
-      temp = temp.filter((p) =>
-        p.name.toLowerCase().includes(search.toLowerCase()),
+    // Search filter
+    if (search.trim()) {
+      temp = temp.filter((product) =>
+        product.name?.toLowerCase().includes(search.trim().toLowerCase()),
       );
     }
 
-    // 🔥 SORTING LOGIC
+    // Sorting
     if (sortType === "latest") {
-      temp.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      temp.sort(
+        (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0),
+      );
     }
 
     if (sortType === "popular") {
@@ -61,27 +99,6 @@ function Shop() {
 
     setFiltered(temp);
   }, [category, search, products, sortType]);
-
-  // ✅ Filter logic
-  useEffect(() => {
-    let temp = [...products];
-
-    // Category filter
-    if (category !== "All Products") {
-      temp = temp.filter(
-        (p) => p.category && normalize(p.category) === normalize(category),
-      );
-    }
-
-    // Search filter
-    if (search) {
-      temp = temp.filter((p) =>
-        p.name.toLowerCase().includes(search.toLowerCase()),
-      );
-    }
-
-    setFiltered(temp);
-  }, [category, search, products]);
 
   return (
     <div className="shop-page">
@@ -99,8 +116,8 @@ function Shop() {
       <div className="shop-container">
         <Sidebar
           selected={category}
-          setCategory={setCategory}
-          products={products} // 🔥 IMPORTANT
+          setCategory={handleCategoryChange}
+          products={products}
         />
 
         <div className="shop-right">
@@ -109,6 +126,7 @@ function Shop() {
             <input
               type="text"
               placeholder="Search products..."
+              value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
 

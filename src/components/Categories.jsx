@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 
 import API from "../api";
 
@@ -92,6 +92,10 @@ function Categories() {
               </motion.div>
             ))}
         </motion.div>
+
+        <div className="view-all-categories">
+          <Link to="/categories">View All Categories →</Link>
+        </div>
       </div>
     </section>
   );

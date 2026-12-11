@@ -20,6 +20,8 @@ import ShippingPolicy from "./pages/ShippingPolicy";
 import ReturnPolicy from "./pages/ReturnPolicy";
 import CancellationPolicy from "./pages/CancellationPolicy";
 import OrderConfirmation from "./pages/OrderConfirmation";
+import About from "./pages/About";
+import CategoriesPage from "./pages/CategoriesPage";
 
 // Components
 import HeroSlider from "./components/HeroSlider";
@@ -192,9 +194,7 @@ function App() {
           path="/about"
           element={
             <MainLayout openLogin={openLogin}>
-              <h1 className="py-20 text-center text-3xl font-bold">
-                About Us - Coming Soon!
-              </h1>
+              <About />
             </MainLayout>
           }
         />
@@ -227,6 +227,14 @@ function App() {
           element={
             <MainLayout openLogin={openLogin}>
               <Account />
+            </MainLayout>
+          }
+        />
+        <Route
+          path="/categories"
+          element={
+            <MainLayout openLogin={openLogin}>
+              <CategoriesPage />
             </MainLayout>
           }
         />
