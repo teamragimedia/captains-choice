@@ -1,90 +1,96 @@
 const express = require("express");
-
 const router = express.Router();
 
 const db = require("../config/db");
-
 const jwt = require("jsonwebtoken");
-
 const bcrypt = require("bcrypt");
 
-const SECRET = "captain-secret";
-
-/* ================= ADMIN LOGIN ================= */
+/* =========================================================
+   ADMIN LOGIN
+   POST /api/admin-auth/login
+========================================================= */
 
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // VALIDATION
+    // 1. Validate input
     if (!email || !password) {
       return res.status(400).json({
-        message: "Email and password required",
+        success: false,
+        message: "Email and password required.",
       });
     }
 
-    console.log("📥 LOGIN INPUT:", email);
+    // 2. Validate JWT secret
+    const SECRET = process.env.JWT_ADMIN_SECRET;
 
-    // ================= GET USER =================
+    if (!SECRET) {
+      console.error("JWT_ADMIN_SECRET is missing from environment.");
 
+      return res.status(500).json({
+        success: false,
+        message: "Server authentication configuration error.",
+      });
+    }
+
+    console.log("ADMIN LOGIN REQUEST:", email);
+
+    // 3. Find admin user
     const [rows] = await db.query(
       `
       SELECT *
       FROM users
       WHERE email = ?
+      LIMIT 1
       `,
-      [email],
+      [email.trim().toLowerCase()],
     );
 
-    // USER NOT FOUND
     if (rows.length === 0) {
-      console.log("❌ USER NOT FOUND");
-
-      return res.status(400).json({
-        message: "User not found",
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
       });
     }
 
     const user = rows[0];
 
-    // ================= BLOCK INACTIVE USERS =================
-
+    // 4. Check account status
     if (user.status !== "active") {
       return res.status(403).json({
+        success: false,
         message: "Your account is inactive. Contact Super Admin.",
       });
     }
 
-    // ================= ROLE CHECK =================
-
+    // 5. Validate role
     const role = user.role?.toLowerCase().trim();
 
     const allowedRoles = ["admin", "manager", "superadmin"];
 
     if (!allowedRoles.includes(role)) {
       return res.status(403).json({
-        message: "Not authorized",
+        success: false,
+        message: "You do not have admin access.",
       });
     }
 
-    // ================= PASSWORD CHECK =================
-
+    // 6. Verify password
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
-      console.log("❌ INVALID PASSWORD");
-
-      return res.status(400).json({
-        message: "Invalid password",
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
       });
     }
 
-    // ================= TOKEN =================
-
+    // 7. Generate admin JWT
     const token = jwt.sign(
       {
         id: user.id,
-        role,
+        role: role,
       },
       SECRET,
       {
@@ -92,23 +98,24 @@ router.post("/login", async (req, res) => {
       },
     );
 
-    // ================= RESPONSE =================
-
-    res.json({
+    // 8. Send response
+    return res.status(200).json({
       success: true,
+      message: "Admin login successful.",
       token,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        role,
+        role: role,
       },
     });
   } catch (error) {
-    console.log("❌ LOGIN ERROR:", error);
+    console.error("ADMIN LOGIN ERROR:", error);
 
-    res.status(500).json({
-      message: "Server error",
+    return res.status(500).json({
+      success: false,
+      message: "Server error during admin login.",
     });
   }
 });
